@@ -1,0 +1,56 @@
+name: Render Untold Story
+on:
+  workflow_dispatch:
+    inputs:
+      story:
+        description: Story JSON path inside stories/
+        required: true
+        default: stories/demo-hybrid.json
+      preview:
+        description: Render a low-resolution preview
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3 libatk-bridge2.0-0 libgbm1 libgtk-3-0 libasound2t64 ffmpeg
+          npm ci
+      - name: Validate and test
+        env:
+          STORY: ${{ inputs.story }}
+        run: |
+          [[ "$STORY" =~ ^stories/[a-zA-Z0-9_-]+\.json$ ]] || { echo "Invalid story file path"; exit 1; }
+          npm run typecheck
+          npm test
+          npm run validate -- "$STORY"
+      - name: Render
+        env:
+          STORY: ${{ inputs.story }}
+          PREVIEW: ${{ inputs.preview }}
+          RENDER_GL: swangle
+        run: |
+          if [[ "$PREVIEW" == "true" ]]; then
+            npm run render -- "$STORY" --preview
+          else
+            npm run render -- "$STORY"
+          fi
+          shopt -s nullglob
+          files=(out/*.mp4)
+          (( ${#files[@]} > 0 )) || { echo "No MP4 rendered"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: untold-story-video
+          path: out/*.mp4
+          if-no-files-found: error
